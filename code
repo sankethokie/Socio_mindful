@@ -1,0 +1,238 @@
+"""
+socio_mindfulness.py
+
+This module shows how an AI/heuristic system can:
+- analyze multi-party conversations
+- measure turn-taking fairness
+- measure empathy, acknowledgment, and inclusiveness
+- detect interruptions and dominance
+- compute a "Socio-Mindfulness Score"
+- generate recommendations
+
+Fully original demonstration code (non-patented code).
+"""
+
+import re
+from typing import List, Dict
+from dataclasses import dataclass, field
+from textblob import TextBlob  # pip install textblob
+
+# -----------------------------
+# Data structures
+# -----------------------------
+@dataclass
+class Message:
+    speaker: str
+    text: str
+    timestamp: str  # "HH:MM:SS"
+
+
+@dataclass
+class ConversationMetrics:
+    participation_balance: float
+    empathy_score: float
+    acknowledgment_score: float
+    interruption_score: float
+    inclusiveness_score: float
+    sentiment_balance: float
+    final_score: float
+    recommendations: List[str]
+
+
+# -----------------------------
+# Core Analyzer
+# -----------------------------
+class SocioMindfulnessAnalyzer:
+
+    def __init__(self):
+        self.acknowledge_keywords = ["thanks", "thank you", "good point", "i agree", "valid point"]
+        self.empathy_keywords = ["i understand", "sorry", "i see your point", "i get it", "totally agree"]
+        self.interrupt_keywords = ["wait", "hold on", "actually", "no that's not right"]
+
+    def sentiment_polarity(self, text: str) -> float:
+        return TextBlob(text).sentiment.polarity
+
+    def compute_participation_balance(self, messages: List[Message]) -> float:
+        counts = {}
+        for msg in messages:
+            counts[msg.speaker] = counts.get(msg.speaker, 0) + 1
+
+        if not counts:
+            return 1.0
+
+        values = list(counts.values())
+        max_c = max(values)
+        min_c = min(values)
+
+        if max_c == 0:
+            return 1.0
+
+        # 1 means perfectly balanced, 0 means one is dominating
+        return round(min_c / max_c, 3)
+
+    def compute_empathy_score(self, messages: List[Message]) -> float:
+        total = 0
+        hits = 0
+        for msg in messages:
+            total += 1
+            if any(kw in msg.text.lower() for kw in self.empathy_keywords):
+                hits += 1
+        return hits / total if total else 1.0
+
+    def compute_acknowledgment_score(self, messages: List[Message]) -> float:
+        total = 0
+        hits = 0
+        for msg in messages:
+            total += 1
+            if any(kw in msg.text.lower() for kw in self.acknowledge_keywords):
+                hits += 1
+        return hits / total if total else 1.0
+
+    def compute_interruption_score(self, messages: List[Message]) -> float:
+        """
+        High interruption count -> low score, so output 1 - interruption ratio
+        """
+        total = len(messages)
+        if total == 0:
+            return 1.0
+
+        interruptions = 0
+        for msg in messages:
+            if any(msg.text.lower().startswith(kw) for kw in self.interrupt_keywords):
+                interruptions += 1
+
+        ratio = interruptions / total
+        return max(0, 1 - ratio)
+
+    def compute_inclusiveness_score(self, messages: List[Message]) -> float:
+        """
+        How often speakers reference another speaker by name,
+        showing inclusion & engagement.
+        """
+        speakers = set(m.speaker for m in messages)
+        ref_counts = {s: 0 for s in speakers}
+
+        for msg in messages:
+            for s in speakers:
+                if s.lower() in msg.text.lower() and s != msg.speaker:
+                    ref_counts[msg.speaker] += 1
+
+        total_refs = sum(ref_counts.values())
+        total_msgs = len(messages)
+
+        return total_refs / total_msgs if total_msgs else 1.0
+
+    def compute_sentiment_balance(self, messages: List[Message]) -> float:
+        """
+        Score based on how balanced (not extreme) the sentiment is.
+        """
+        if not messages:
+            return 1.0
+
+        sentiments = [self.sentiment_polarity(m.text) for m in messages]
+
+        if not sentiments:
+            return 1.0
+
+        avg_sent = sum(sentiments) / len(sentiments)
+
+        # Closer to 0 means balanced (good)
+        balance = 1 - abs(avg_sent)
+        return round(max(0, balance), 3)
+
+    def compute_final_score(self, metrics: Dict[str, float]) -> float:
+        """
+        Weighted combination of all metrics.
+        """
+        weights = {
+            "participation_balance": 0.20,
+            "empathy_score": 0.20,
+            "acknowledgment_score": 0.20,
+            "interruption_score": 0.15,
+            "inclusiveness_score": 0.15,
+            "sentiment_balance": 0.10,
+        }
+        final = 0
+        for k, w in weights.items():
+            final += metrics[k] * w
+        return round(final, 3)
+
+    def generate_recommendations(self, metrics: Dict[str, float]) -> List[str]:
+        recs = []
+
+        if metrics["participation_balance"] < 0.6:
+            recs.append("Encourage quieter participants to share their views.")
+
+        if metrics["empathy_score"] < 0.3:
+            recs.append("Increase empathetic language such as 'I understand' or 'I see your point'.")
+
+        if metrics["acknowledgment_score"] < 0.3:
+            recs.append("Acknowledge others' contributions more often.")
+
+        if metrics["interruption_score"] < 0.5:
+            recs.append("Reduce interruptions and allow speakers to finish.")
+
+        if metrics["inclusiveness_score"] < 0.4:
+            recs.append("Reference others by name to build inclusion.")
+
+        if metrics["sentiment_balance"] < 0.5:
+            recs.append("Moderate overly negative or overly positive sentiment for balanced tone.")
+
+        if not recs:
+            recs.append("The discussion was highly socio-mindful.")
+
+        return recs
+
+    # -----------------------------
+    # Main API
+    # -----------------------------
+    def analyze(self, messages: List[Message]) -> ConversationMetrics:
+        m = {}
+        m["participation_balance"] = self.compute_participation_balance(messages)
+        m["empathy_score"] = self.compute_empathy_score(messages)
+        m["acknowledgment_score"] = self.compute_acknowledgment_score(messages)
+        m["interruption_score"] = self.compute_interruption_score(messages)
+        m["inclusiveness_score"] = self.compute_inclusiveness_score(messages)
+        m["sentiment_balance"] = self.compute_sentiment_balance(messages)
+
+        final_score = self.compute_final_score(m)
+        recs = self.generate_recommendations(m)
+
+        return ConversationMetrics(
+            participation_balance=m["participation_balance"],
+            empathy_score=m["empathy_score"],
+            acknowledgment_score=m["acknowledgment_score"],
+            interruption_score=m["interruption_score"],
+            inclusiveness_score=m["inclusiveness_score"],
+            sentiment_balance=m["sentiment_balance"],
+            final_score=final_score,
+            recommendations=recs
+        )
+
+
+# -----------------------------
+# Example usage
+# -----------------------------
+if __name__ == "__main__":
+    msgs = [
+        Message("Alice", "I think we should improve the design. What do you think Bob?", "10:00:01"),
+        Message("Bob", "Good point Alice, I agree with your view.", "10:00:10"),
+        Message("Charlie", "Wait, I already explained this earlier.", "10:00:20"),
+        Message("Alice", "Sorry Charlie, could you clarify again?", "10:00:30"),
+        Message("Bob", "I understand where you are coming from.", "10:00:40"),
+    ]
+
+    analyzer = SocioMindfulnessAnalyzer()
+    result = analyzer.analyze(msgs)
+
+    print("=== Socio-Mindfulness Analysis ===")
+    print("Participation Balance:", result.participation_balance)
+    print("Empathy Score:", result.empathy_score)
+    print("Acknowledgment Score:", result.acknowledgment_score)
+    print("Interruption Score:", result.interruption_score)
+    print("Inclusiveness Score:", result.inclusiveness_score)
+    print("Sentiment Balance:", result.sentiment_balance)
+    print("Final Score:", result.final_score)
+    print("\nRecommendations:")
+    for r in result.recommendations:
+        print("-", r)
